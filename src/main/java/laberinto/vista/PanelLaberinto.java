@@ -4,8 +4,11 @@ import laberinto.modelo.Arista;
 import laberinto.modelo.Grafo;
 import laberinto.modelo.Laberinto;
 
+import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
+import javax.swing.Timer;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -14,300 +17,512 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
-import java.util.HashSet;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public class PanelLaberinto extends JPanel {
-    // colores para que se vea asi bien chido en el salon, colores claros bueno el fondo claro y se entienden
-    // el caminito
-    private static final Color COLOR_PARED = Color.BLACK;
-    private static final Color COLOR_CELDA_LIBRE = Color.WHITE;
-    // azul clarito para las entradas y rosita para las salidas
-    private static final Color COLOR_ENTRADA = new Color(186, 218, 250);
-    private static final Color COLOR_SALIDA = new Color(255, 205, 210);
-    // la ruta final va en azul marino
-    private static final Color COLOR_CELDA_RUTA = new Color(150, 192, 242);
-    private static final Color COLOR_LINEA_RUTA = new Color(20, 90, 200);
-    private static final Color COLOR_VISITADO = new Color(255, 246, 214);
-    private static final Color COLOR_NODO_ACTUAL = new Color(255, 200, 100);
-    private static final Color COLOR_BORDE_NODO_ACTUAL = new Color(225, 125, 0);
-    private static final Color COLOR_VECINO_CONSULTADO = new Color(224, 212, 250);
-    private static final Color COLOR_REJILLA = new Color(215, 220, 228);
-    private static final Color COLOR_TEXTO = new Color(70, 70, 70);
-    private static final Color COLOR_BORDE_PESO = new Color(190, 195, 205);
-    // los pesos negativos salen en rojo para que se noten
-    private static final Color COLOR_PESO_NEGATIVO = new Color(192, 57, 43);
-    // la letra que se usa para las letras e y s, los numeros de orden y los presos
-    private static final Font FUENTE = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+    private static final BufferedImage SUELO = cargar("suelo");
+    private static final BufferedImage SUELO_AGRIETADO = cargar("suelo-agrietado");
+    private static final BufferedImage MURO = cargar("muro");
+    private static final BufferedImage MURO_MUSGO = cargar("muro-musgo");
+    private static final BufferedImage ENTRADA = cargar("entrada");
+    private static final BufferedImage SALIDA = cargar("salida");
+    private static final BufferedImage EXPLORADOR = cargar("explorador");
+    private static final BufferedImage HADA = cargar("hada");
+    private static final BufferedImage RELIQUIA = cargar("reliquia");
+    private static final BufferedImage ANTORCHA = cargar("antorcha");
 
-    // lo que se esta dibujando ahora la ventana se los va cambiando segun el algoritmo que se ejecute
+    private static final int MARGEN_TABLERO = 10;
+    private static final int INTERVALO_FOTOGRAMA_MS = 40;
+    private static final int TAMANO_FOTOGRAMA = 48;
+    private static final int FOTOGRAMA_REPOSO = 1;
+    private static final int FRECUENCIA_GRIETAS = 3;
+    private static final int FRECUENCIA_PIEDRA_LABRADA = 4;
+    private static final int FRECUENCIA_ANTORCHAS = 4;
+    private static final int CELDA_DETALLADA = 24;
+    private static final long NANOS_POR_MS = 1_000_000;
+    private static final int SIN_NODO = -1;
+    private static final Font FUENTE = new Font(Font.SANS_SERIF, Font.BOLD, 13);
+
+    private enum Direccion { ABAJO, IZQUIERDA, DERECHA, ARRIBA }
+
     private Laberinto laberinto;
-    // es la ruta final son los nodos en el orden en que se recorren
     private List<Integer> ruta = List.of();
-    // los nodos que ya visito bfs
-    private List<Integer> nodosVisitados = List.of();
-    // los nodos en el orden que dio kahn, la posicion en la lista es el numero que se escribe en la celda
+    private Set<Integer> nodosVisitados = Set.of();
+    private Set<Integer> nodosEnRuta = Set.of();
+    private Set<Integer> nodosOrdenados = Set.of();
     private List<Integer> ordenTopologico = List.of();
-    // el nodo que se esta revisando en este paso -1 quiere decir que no hay ninguno
-    private int nodoActual = -1;
-    // los vecinos del nodo actual son los que se pintan de morado claro
-    private List<Integer> vecinosConsultados = List.of();
-    // el tamaño de cada celda se recalcula cada vez que se dibuja porque depende de que tan grande
-    // esta la ventana y se guarda aqui para usarlo en los otros metodos
-    private double anchoCelda;
-    private double altoCelda;
+    private Set<Integer> vecinosConsultados = Set.of();
+    private int nodoActual = SIN_NODO;
+    private int destinoRelajacion = SIN_NODO;
+    private int origenExplorador = SIN_NODO;
+    private int destinoExplorador = SIN_NODO;
+    private Direccion direccion = Direccion.ABAJO;
+    private long inicioMovimiento;
+    private int duracionMovimiento;
+    private long tiempoPausa;
+    private long tiempoSuspendido;
+    private boolean pausado;
+    // mientras el hada explora, el muñeco se queda quieto en esta celda esperando
+    private boolean hadaExplorando;
+    private int celdaMuneco = SIN_NODO;
+    private final Timer fotogramas = new Timer(INTERVALO_FOTOGRAMA_MS, evento -> {
+        repaint();
+        if (avanceMovimiento(tiempoVisual()) >= 1) {
+            ((Timer) evento.getSource()).stop();
+        }
+    });
 
-    // fondo blanco y un borde fino alrededor
     public PanelLaberinto() {
-        setBackground(Color.WHITE);
-        setBorder(BorderFactory.createLineBorder(new Color(200, 210, 225), 1));
+        setBackground(PaletaTemplo.FONDO);
+        setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(PaletaTemplo.BORDE),
+                BorderFactory.createEmptyBorder(MARGEN_TABLERO, MARGEN_TABLERO, MARGEN_TABLERO, MARGEN_TABLERO)));
     }
 
-    // cuando llega un laberinto nuevo se borra todo lo que se tenia dibujado del anterior
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        animarMovimiento();
+    }
+
+    @Override
+    public void removeNotify() {
+        fotogramas.stop();
+        super.removeNotify();
+    }
+
+    public void setPausado(boolean valor) {
+        if (valor == pausado) {
+            return;
+        }
+        long ahora = System.nanoTime() / NANOS_POR_MS;
+        pausado = valor;
+        if (pausado) {
+            tiempoPausa = ahora;
+            fotogramas.stop();
+        } else {
+            tiempoSuspendido += ahora - tiempoPausa;
+            animarMovimiento();
+        }
+    }
+
+    private void animarMovimiento() {
+        if (isDisplayable() && !pausado && avanceMovimiento(tiempoVisual()) < 1) {
+            fotogramas.start();
+        } else {
+            fotogramas.stop();
+        }
+    }
+
+    private long tiempoVisual() {
+        return (pausado ? tiempoPausa : System.nanoTime() / NANOS_POR_MS) - tiempoSuspendido;
+    }
+
     public void setLaberinto(Laberinto laberinto) {
         this.laberinto = laberinto;
         limpiarResultados();
     }
 
-    // borra la ruta, los visitados y el orden
     public void limpiarResultados() {
         ruta = List.of();
-        nodosVisitados = List.of();
+        nodosVisitados = Set.of();
+        nodosEnRuta = Set.of();
+        nodosOrdenados = Set.of();
         ordenTopologico = List.of();
+        origenExplorador = SIN_NODO;
+        destinoExplorador = laberinto == null ? SIN_NODO : laberinto.entradas().getFirst();
+        duracionMovimiento = 0;
+        fotogramas.stop();
+        direccion = Direccion.ABAJO;
+        hadaExplorando = false;
+        celdaMuneco = SIN_NODO;
         limpiarMarcas();
     }
 
-    // solo quita la celda actual y sus vecinos, la ruta y lo visitado se quedan
-    // el repaint le dice al panel que se vuelva a dibujar
+    // el muñeco se queda en la entrada y el hada sale de ahi a explorar
+    // a partir de aqui caminar() mueve al hada y no al muñeco
+    public void empezarExploracionConHada(int entrada) {
+        hadaExplorando = true;
+        celdaMuneco = entrada;
+        caminar(entrada, entrada, 0);
+    }
+
+    // el hada desaparece y ahora si caminar() vuelve a mover al muñeco, que sigue en la entrada
+    public void terminarExploracionConHada() {
+        if (!hadaExplorando) {
+            return;
+        }
+        hadaExplorando = false;
+        direccion = Direccion.ABAJO;
+        caminar(celdaMuneco, celdaMuneco, 0);
+    }
+
     public void limpiarMarcas() {
-        nodoActual = -1;
-        vecinosConsultados = List.of();
+        nodoActual = SIN_NODO;
+        destinoRelajacion = SIN_NODO;
+        vecinosConsultados = Set.of();
         repaint();
     }
 
-    // estos 4 metodos solo guardan lo que manda la ventana y piden que se repinte para que se vea el cambio
     public void setRuta(List<Integer> ruta) {
         this.ruta = ruta;
+        nodosEnRuta = Set.copyOf(ruta);
         repaint();
     }
 
     public void setVisitados(List<Integer> nodosVisitados) {
-        this.nodosVisitados = nodosVisitados;
+        this.nodosVisitados = Set.copyOf(nodosVisitados);
         repaint();
     }
 
     public void setOrdenTopologico(List<Integer> ordenTopologico) {
         this.ordenTopologico = ordenTopologico;
+        nodosOrdenados = Set.copyOf(ordenTopologico);
         repaint();
     }
 
     public void setActual(int nodoActual, List<Integer> vecinosConsultados) {
         this.nodoActual = nodoActual;
-        this.vecinosConsultados = vecinosConsultados;
+        destinoRelajacion = SIN_NODO;
+        this.vecinosConsultados = Set.copyOf(vecinosConsultados);
+        repaint();
+    }
+
+    public void marcarRelajacion(int origen, int destino) {
+        setActual(origen, List.of(destino));
+        destinoRelajacion = destino;
+    }
+
+    /** Interpola únicamente pasos físicos de la ruta, independiente del vértice activo. */
+    public void caminar(int origen, int destino, int duracionMs) {
+        origenExplorador = origen;
+        destinoExplorador = destino;
+        inicioMovimiento = tiempoVisual();
+        duracionMovimiento = origen == destino ? 0 : duracionMs;
+        if (origen != destino) {
+            if (laberinto.col(destino) < laberinto.col(origen)) {
+                direccion = Direccion.IZQUIERDA;
+            } else if (laberinto.col(destino) > laberinto.col(origen)) {
+                direccion = Direccion.DERECHA;
+            } else if (laberinto.fila(destino) < laberinto.fila(origen)) {
+                direccion = Direccion.ARRIBA;
+            } else {
+                direccion = Direccion.ABAJO;
+            }
+        }
+        animarMovimiento();
         repaint();
     }
 
     @Override
-    // aqui se calcula el tamano de las celdas y se dibuja todo en orden primero las celdas, luego la ruta encima y al final los pesos
     protected void paintComponent(Graphics graficos) {
         super.paintComponent(graficos);
         if (laberinto == null) {
             return;
         }
 
-        // se descuenta el borde del panel y el espacio que queda se divide entre las columnas y las filas
-        // asi el laberinto se adapta si cambia el tamano de la ventana
         Insets margen = getInsets();
-        anchoCelda = (double) (getWidth() - margen.left - margen.right) / laberinto.columnas();
-        altoCelda = (double) (getHeight() - margen.top - margen.bottom) / laberinto.filas();
+        int ancho = getWidth() - margen.left - margen.right;
+        int alto = getHeight() - margen.top - margen.bottom;
+        int lado = Math.min(ancho / laberinto.columnas(), alto / laberinto.filas());
+        if (lado < 1) {
+            return;
+        }
 
-        // se hace una copia de los graficos con antialiasing para que las lineas y las letras se vean suaves
-        // y se mueve el origen para dibujar dentro del borde
-        Graphics2D g2d = (Graphics2D) graficos.create();
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g2d.translate(margen.left, margen.top);
-        g2d.setFont(FUENTE);
-        // el orden importa lo que se dibuja al ultimo queda encima de lo anterior
-        dibujarCeldas(g2d);
-        dibujarRuta(g2d);
-        dibujarPesos(g2d);
-        // se libera la copia de graficos que creamos
-        g2d.dispose();
+        int anchoTablero = lado * laberinto.columnas();
+        int altoTablero = lado * laberinto.filas();
+        Graphics2D g = (Graphics2D) graficos.create();
+        try {
+            g.translate(margen.left + (ancho - anchoTablero) / 2,
+                    margen.top + (alto - altoTablero) / 2);
+            g.setColor(PaletaTemplo.BORDE_PLACA);
+            g.drawRect(-1, -1, anchoTablero + 1, altoTablero + 1);
+            g.clipRect(0, 0, anchoTablero, altoTablero);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setFont(FUENTE.deriveFont((float) Math.max(9, Math.min(14, lado / 4))));
+
+            long tiempo = tiempoVisual();
+            dibujarCeldas(g, lado);
+            dibujarRuta(g, lado, tiempo);
+            dibujarRelajacion(g, lado);
+            dibujarExplorador(g, lado, tiempo);
+            dibujarEtiquetas(g, lado);
+            if (laberinto.grafo() != null && lado >= 15) {
+                dibujarPesos(g, lado);
+            }
+        } finally {
+            g.dispose();
+        }
     }
 
-    // pinta cada celda segun lo que sea: si es pared va negra y si no, se escoge un color por prioridad
-    private void dibujarCeldas(Graphics2D g2d) {
-        // se pasan a set para preguntar rapido si una celda esta en la lista
-        Set<Integer> nodosEnRuta = new HashSet<>(ruta);
-        Set<Integer> nodosEnVisitados = new HashSet<>(nodosVisitados);
-        Set<Integer> nodosEnVecinos = new HashSet<>(vecinosConsultados);
-
+    private void dibujarCeldas(Graphics2D g, int lado) {
         for (int fila = 0; fila < laberinto.filas(); fila++) {
             for (int columna = 0; columna < laberinto.columnas(); columna++) {
-                // la esquina de la celda y su tamaño, el ancho se saca restando con la siguiente celda
-                // para que no queden huequitos por los redondeos
-                int x = (int) (columna * anchoCelda);
-                int y = (int) (fila * altoCelda);
-                int ancho = (int) ((columna + 1) * anchoCelda) - x;
-                int alto = (int) ((fila + 1) * altoCelda) - y;
-
-                // las paredes solo se pintan de negro y se pasa a la siguiente celda
+                int x = columna * lado;
+                int y = fila * lado;
                 if (!laberinto.esLibre(fila, columna)) {
-                    g2d.setColor(COLOR_PARED);
-                    g2d.fillRect(x, y, ancho, alto);
+                    boolean conMusgo = (fila - columna) % FRECUENCIA_PIEDRA_LABRADA != 0;
+                    g.drawImage(conMusgo ? MURO_MUSGO : MURO, x, y, lado, lado, null);
+                    if (lado >= CELDA_DETALLADA && (fila + columna) % FRECUENCIA_ANTORCHAS == 0) {
+                        dibujarAntorcha(g, x, y, lado);
+                    }
                     continue;
                 }
 
-                int idNodo = laberinto.id(fila, columna);
-                // el orden de estos if es la prioridad del color actual, vecino, entrada, salida, ruta, visitado
-                // y por ultimo la celda normal en blanco
-                if (idNodo == nodoActual) {
-                    g2d.setColor(COLOR_NODO_ACTUAL);
-                } else if (nodosEnVecinos.contains(idNodo)) {
-                    g2d.setColor(COLOR_VECINO_CONSULTADO);
-                } else if (laberinto.esEntrada(fila, columna)) {
-                    g2d.setColor(COLOR_ENTRADA);
-                } else if (laberinto.esSalida(fila, columna)) {
-                    g2d.setColor(COLOR_SALIDA);
-                } else if (nodosEnRuta.contains(idNodo)) {
-                    g2d.setColor(COLOR_CELDA_RUTA);
-                } else if (nodosEnVisitados.contains(idNodo)) {
-                    g2d.setColor(COLOR_VISITADO);
-                } else {
-                    g2d.setColor(COLOR_CELDA_LIBRE);
-                }
-                g2d.fillRect(x, y, ancho, alto);
-                g2d.setColor(COLOR_REJILLA);
-                g2d.drawRect(x, y, ancho, alto);
-
-                if (idNodo == nodoActual) {
-                    g2d.setColor(COLOR_BORDE_NODO_ACTUAL);
-                    g2d.setStroke(new BasicStroke(2.5f));
-                    g2d.drawRect(x + 1, y + 1, ancho - 2, alto - 2);
-                    g2d.setStroke(new BasicStroke(1f));
-                }
-
-                // si la celda esta muy chiquita no caben las letras, asi que no se escribe nada
-                if (ancho < 22 || alto < 18) {
-                    continue;
-                }
-
-                g2d.setColor(COLOR_TEXTO);
+                boolean agrietado = (fila - columna) % FRECUENCIA_GRIETAS == 0;
+                g.drawImage(agrietado ? SUELO_AGRIETADO : SUELO, x, y, lado, lado, null);
                 if (laberinto.esEntrada(fila, columna)) {
-                    g2d.drawString("E", x + 4, y + 14);
+                    g.drawImage(ENTRADA, x, y, lado, lado, null);
                 } else if (laberinto.esSalida(fila, columna)) {
-                    g2d.drawString("S", x + 4, y + 14);
+                    g.drawImage(SALIDA, x, y, lado, lado, null);
+                    int medida = Math.max(1, lado / 2);
+                    g.drawImage(RELIQUIA, x + lado / 4, y + lado / 6, medida, medida, null);
                 }
-                // el numero de abajo es la posicion de la celda en el orden de kahn si no esta en la lista
-                // el indexof da -1 y con el +1 queda en 0, o sea que no se escribe nada
-                int posicionEnOrden = ordenTopologico.indexOf(idNodo) + 1;
-                if (posicionEnOrden > 0) {
-                    g2d.drawString(String.valueOf(posicionEnOrden), x + 4, y + alto - 4);
+
+                int nodo = laberinto.id(fila, columna);
+                if (nodo == nodoActual) {
+                    pintarEstado(g, PaletaTemplo.ACTUAL, x, y, lado);
+                    g.setColor(PaletaTemplo.BORDE_ACTUAL);
+                    g.drawRect(x, y, lado - 1, lado - 1);
+                } else if (nodosEnRuta.contains(nodo)) {
+                    pintarEstado(g, PaletaTemplo.RUTA, x, y, lado);
+                } else if (vecinosConsultados.contains(nodo)) {
+                    pintarEstado(g, PaletaTemplo.CONSULTADO, x, y, lado);
+                } else if (nodosVisitados.contains(nodo) || nodosOrdenados.contains(nodo)) {
+                    pintarEstado(g, PaletaTemplo.VISITADO, x, y, lado);
                 }
             }
         }
     }
 
-    // el centro de la celda de un nodo en pixeles sirve para que la linea de la ruta
-    // vaya de centro a centro
-    private int centroX(int nodo) {
-        return (int) ((laberinto.col(nodo) + 0.5) * anchoCelda);
+    private void pintarEstado(Graphics2D g, Color color, int x, int y, int lado) {
+        g.setColor(color);
+        g.fillRect(x, y, lado, lado);
     }
 
-    private int centroY(int nodo) {
-        return (int) ((laberinto.fila(nodo) + 0.5) * altoCelda);
-    }
-
-    // dibuja una linea azul gruesa uniendo los centros de las celdas de la ruta de dos en dos
-    private void dibujarRuta(Graphics2D g2d) {
-        // el grosor se hace mas chico si las celdas son chicas con un maximo de 8
-        float grosor = (float) Math.min(8, Math.min(anchoCelda, altoCelda) / 6);
-        g2d.setColor(COLOR_LINEA_RUTA);
-        g2d.setStroke(new BasicStroke(grosor, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        for (int indice = 0; indice < ruta.size() - 1; indice++) {
-            int origen = ruta.get(indice);
-            int destino = ruta.get(indice + 1);
-            g2d.drawLine(centroX(origen), centroY(origen), centroX(destino), centroY(destino));
+    private void dibujarRuta(Graphics2D g, int lado, long tiempo) {
+        if (ruta.size() < 2) {
+            return;
         }
-        g2d.setStroke(new BasicStroke(1f));
+        float grosor = Math.max(1, Math.min(6, lado / 11f));
+        conOpacidad(g, 0.46f, brillo -> trazarRuta(brillo, lado, grosor * 2, tiempo));
+        trazarRuta(g, lado, grosor, tiempo);
     }
 
-    // escribe el costo de cada pasillo entre dos celdas libres justo en la orilla que las separa
-    private void dibujarPesos(Graphics2D g2d) {
-        FontMetrics metricas = g2d.getFontMetrics();
-        // si la celda es muy chica y el texto no cabe mejor no se dibuja ningun peso para que no se encimen
-        boolean caben = metricas.stringWidth("-> -100") + 8 <= anchoCelda * 0.9
-                && metricas.getHeight() + 4 <= altoCelda * 0.6;
-        if (!caben) {
+    private void trazarRuta(Graphics2D g, int lado, float grosor, long tiempo) {
+        g.setColor(PaletaTemplo.TRAZO_RUTA);
+        g.setStroke(new BasicStroke(grosor,
+                BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        for (int i = 1; i < ruta.size(); i++) {
+            int origen = ruta.get(i - 1);
+            int destino = ruta.get(i);
+            double avance = destino == destinoExplorador && origen == origenExplorador
+                    && i == ruta.size() - 1 ? avanceMovimiento(tiempo) : 1;
+            g.drawLine(centroX(origen, lado), centroY(origen, lado),
+                    interpolar(centroX(origen, lado), centroX(destino, lado), avance),
+                    interpolar(centroY(origen, lado), centroY(destino, lado), avance));
+        }
+        g.setStroke(new BasicStroke(1));
+    }
+
+    private double avanceMovimiento(long tiempo) {
+        return duracionMovimiento == 0 ? 1 : Math.clamp((double) (tiempo - inicioMovimiento) / duracionMovimiento, 0, 1);
+    }
+
+    private int interpolar(int origen, int destino, double avance) {
+        return origen + (int) Math.round((destino - origen) * avance);
+    }
+
+    private void dibujarRelajacion(Graphics2D g, int lado) {
+        if (destinoRelajacion == SIN_NODO) {
+            return;
+        }
+        g.setColor(PaletaTemplo.RELAJACION);
+        g.setStroke(new BasicStroke(Math.max(1, lado / 20f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.drawLine(centroX(nodoActual, lado), centroY(nodoActual, lado),
+                centroX(destinoRelajacion, lado), centroY(destinoRelajacion, lado));
+        g.setStroke(new BasicStroke(1));
+    }
+
+    private void dibujarAntorcha(Graphics2D g, int x, int y, int lado) {
+        int medida = lado * 3 / 4;
+        conOpacidad(g, 0.34f, brillo -> {
+            brillo.setColor(PaletaTemplo.ENTRADA);
+            brillo.fillOval(x + lado / 3, y + lado / 6, lado / 3, lado / 3);
+        });
+        g.drawImage(ANTORCHA, x + (lado - medida) / 2, y + lado / 8, medida, medida, null);
+    }
+
+    private void dibujarExplorador(Graphics2D g, int lado, long tiempo) {
+        if (destinoExplorador == SIN_NODO) {
+            return;
+        }
+        double avance = avanceMovimiento(tiempo);
+        int origen = origenExplorador == SIN_NODO ? destinoExplorador : origenExplorador;
+        int x = interpolar(centroX(origen, lado), centroX(destinoExplorador, lado), avance);
+        int y = interpolar(centroY(origen, lado), centroY(destinoExplorador, lado), avance);
+
+        // mientras explora el hada: el muñeco se dibuja quieto en la entrada
+        // y el hada grande (con un brillito) es la que se mueve
+        if (hadaExplorando) {
+            dibujarMuneco(g, lado, centroX(celdaMuneco, lado), centroY(celdaMuneco, lado), Direccion.ABAJO);
+            int tamanoHada = Math.max(1, lado / 2);
+            conOpacidad(g, 0.35f, brillo -> {
+                brillo.setColor(PaletaTemplo.ENTRADA);
+                brillo.fillOval(x - tamanoHada / 2 - 3, y - tamanoHada / 2 - 3, tamanoHada + 6, tamanoHada + 6);
+            });
+            g.drawImage(HADA, x - tamanoHada / 2, y - tamanoHada / 2, tamanoHada, tamanoHada, null);
             return;
         }
 
+        dibujarMuneco(g, lado, x, y, direccion);
+        if (lado < CELDA_DETALLADA) {
+            return;
+        }
+        // el hada chiquita acompaña al muñeco cuando no esta explorando
+        int tamanoHada = Math.max(1, lado / 5);
+        g.drawImage(HADA, x + lado / 6, y - lado / 4, tamanoHada, tamanoHada, null);
+    }
+
+    // dibuja el muñeco centrado en x,y viendo hacia la direccion que se le pase
+    private void dibujarMuneco(Graphics2D g, int lado, int x, int y, Direccion haciaDonde) {
+        int medida = Math.max(1, lado * 4 / 5);
+        int recorteX = FOTOGRAMA_REPOSO * TAMANO_FOTOGRAMA;
+        int recorteY = haciaDonde.ordinal() * TAMANO_FOTOGRAMA;
+        g.drawImage(EXPLORADOR, x - medida / 2, y - medida / 2, x - medida / 2 + medida,
+                y - medida / 2 + medida, recorteX, recorteY, recorteX + TAMANO_FOTOGRAMA,
+                recorteY + TAMANO_FOTOGRAMA, null);
+    }
+
+    private void conOpacidad(Graphics2D g, float opacidad, Consumer<Graphics2D> dibujo) {
+        Graphics2D capa = (Graphics2D) g.create();
+        try {
+            capa.setComposite(AlphaComposite.SrcOver.derive(opacidad));
+            dibujo.accept(capa);
+        } finally {
+            capa.dispose();
+        }
+    }
+
+    private int centroX(int nodo, int lado) {
+        return laberinto.col(nodo) * lado + lado / 2;
+    }
+
+    private int centroY(int nodo, int lado) {
+        return laberinto.fila(nodo) * lado + lado / 2;
+    }
+
+    private void dibujarEtiquetas(Graphics2D g, int lado) {
+        if (lado < CELDA_DETALLADA) {
+            return;
+        }
+        FontMetrics metricas = g.getFontMetrics();
+        int alto = metricas.getHeight();
+        for (int fila = 0; fila < laberinto.filas(); fila++) {
+            if (laberinto.esEntrada(fila, 0)) {
+                dibujarPlaca(g, "E", 2, fila * lado + 2, PaletaTemplo.TEXTO);
+            }
+            int ultimaColumna = laberinto.columnas() - 1;
+            if (laberinto.esSalida(fila, ultimaColumna)) {
+                int ancho = metricas.stringWidth("S") + 6;
+                dibujarPlaca(g, "S", (ultimaColumna + 1) * lado - ancho - 2, fila * lado + 2, PaletaTemplo.TEXTO);
+            }
+        }
+        for (int i = 0; i < ordenTopologico.size(); i++) {
+            int nodo = ordenTopologico.get(i);
+            // -1 es una celda que todavia no se muestra
+            if (nodo < 0) {
+                continue;
+            }
+            dibujarPlaca(g, Integer.toString(i + 1), laberinto.col(nodo) * lado + 2,
+                    (laberinto.fila(nodo) + 1) * lado - alto - 2, PaletaTemplo.TEXTO);
+        }
+    }
+
+    private void dibujarPesos(Graphics2D g, int lado) {
         for (int fila = 0; fila < laberinto.filas(); fila++) {
             for (int columna = 0; columna < laberinto.columnas(); columna++) {
                 if (!laberinto.esLibre(fila, columna)) {
                     continue;
                 }
-                int idCelda = laberinto.id(fila, columna);
-
-                // cada celda se encarga del pasillo de su derecha y del de abajo,
-                // asi ningun pasillo se dibuja dos veces
+                int nodo = laberinto.id(fila, columna);
                 if (columna + 1 < laberinto.columnas() && laberinto.esLibre(fila, columna + 1)) {
-                    dibujarPeso(g2d, metricas, idCelda, laberinto.id(fila, columna + 1),
-                            // no recuerdo como poner flechas habia trucos si recuerdo asi que voy a ser creativo
-                            // para indicar las direcciones
-                            (int) ((columna + 1) * anchoCelda), (int) ((fila + 0.5) * altoCelda), "->", "<-");
+                    dibujarPeso(g, nodo, laberinto.id(fila, columna + 1),
+                            (columna + 1) * lado, centroY(nodo, lado), lado, "→", "←");
                 }
                 if (fila + 1 < laberinto.filas() && laberinto.esLibre(fila + 1, columna)) {
-                    dibujarPeso(g2d, metricas, idCelda, laberinto.id(fila + 1, columna),
-                            (int) ((columna + 0.5) * anchoCelda), (int) ((fila + 1) * altoCelda), "^", "v");
+                    dibujarPeso(g, nodo, laberinto.id(fila + 1, columna),
+                            centroX(nodo, lado), (fila + 1) * lado, lado, "↓", "↑");
                 }
             }
         }
     }
 
-    // dibuja una cajita blanca con el peso en el punto x,y
-    // en grafos dirigidos le pone flecha para saber hacia donde va el pasillo
-    private void dibujarPeso(Graphics2D g2d, FontMetrics metricas, int nodoA, int nodoB, int x, int y,
-                             String flechaDeAHaciaB, String flechaDeBHaciaA) {
+    private void dibujarPeso(Graphics2D g, int origen, int destino, int x, int y,
+                             int lado, String flecha, String flechaInversa) {
         Grafo grafo = laberinto.grafo();
-        String flecha = flechaDeAHaciaB;
-        // primero se busca el pasillo de a hacia b y si no existe se busca el de b hacia a
-        // con la flecha que le toca. si no hay ninguno no se dibuja nada
-        Arista arista = buscarArista(grafo, nodoA, nodoB);
+        Arista arista = buscarArista(grafo, origen, destino);
         if (arista == null) {
-            arista = buscarArista(grafo, nodoB, nodoA);
-            flecha = flechaDeBHaciaA;
+            arista = buscarArista(grafo, destino, origen);
+            flecha = flechaInversa;
         }
         if (arista == null) {
             return;
         }
 
-        String texto = String.valueOf(arista.getPeso());
-        if (grafo.esDirigido()) {
-            texto = flecha + " " + texto;
-        }
-        // la cajita se ajusta al tamano del texto
-        int ancho = metricas.stringWidth(texto) + 8;
+        int peso = arista.getPeso();
+        String texto = grafo.esDirigido() ? flecha + " " + peso : Integer.toString(peso);
+        FontMetrics metricas = g.getFontMetrics();
+        int ancho = metricas.stringWidth(texto) + 6;
         int alto = metricas.getHeight();
-
-        g2d.setColor(Color.WHITE);
-        g2d.fillRect(x - ancho / 2, y - alto / 2, ancho, alto);
-        g2d.setColor(COLOR_BORDE_PESO);
-        g2d.drawRect(x - ancho / 2, y - alto / 2, ancho, alto);
-        // los negativos van en rojo
-        g2d.setColor(arista.getPeso() < 0 ? COLOR_PESO_NEGATIVO : COLOR_TEXTO);
-        g2d.drawString(texto, x - ancho / 2 + 4, y - alto / 2 + metricas.getAscent());
+        if (ancho <= lado - 2 && alto <= lado - 2) {
+            dibujarPlaca(g, texto, x - ancho / 2, y - alto / 2, peso < 0 ? PaletaTemplo.PESO_NEGATIVO : PaletaTemplo.TEXTO);
+        }
     }
 
-    // recorre las aristas que salen de un nodo y regresa la que llega al destino, o null si no hay
-    private Arista buscarArista(Grafo grafo, int nodoOrigen, int nodoDestino) {
-        for (Arista arista : grafo.vecinos(nodoOrigen)) {
-            if (arista.getDestino() == nodoDestino) {
+    private void dibujarPlaca(Graphics2D g, String texto, int x, int y, Color color) {
+        FontMetrics metricas = g.getFontMetrics();
+        int ancho = metricas.stringWidth(texto) + 6;
+        int alto = metricas.getHeight();
+        g.setColor(PaletaTemplo.PLACA);
+        g.fillRect(x, y, ancho, alto);
+        g.setColor(PaletaTemplo.BORDE_PLACA);
+        g.drawRect(x, y, ancho - 1, alto - 1);
+        g.setColor(color);
+        g.drawString(texto, x + 3, y + metricas.getAscent());
+    }
+
+    private Arista buscarArista(Grafo grafo, int origen, int destino) {
+        for (Arista arista : grafo.vecinos(origen)) {
+            if (arista.getDestino() == destino) {
                 return arista;
             }
         }
         return null;
+    }
+
+    private static BufferedImage cargar(String nombre) {
+        String ruta = "/themes/forest-temple/" + nombre + ".png";
+        try (InputStream recurso = PanelLaberinto.class.getResourceAsStream(ruta)) {
+            if (recurso == null) {
+                throw new IOException("Recurso no encontrado: " + ruta);
+            }
+            BufferedImage imagen = ImageIO.read(recurso);
+            if (imagen == null) {
+                throw new IOException("Imagen PNG inválida: " + ruta);
+            }
+            return imagen;
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
     }
 }
