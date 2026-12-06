@@ -63,7 +63,7 @@ public class LaVentana extends JFrame {
     private static final int PASO_INICIAL_MS = 1000;
     private static final int PASO_MINIMO_MS = 100;
     private static final int PASO_MAXIMO_MS = 5000;
-    // Coordenadas de origen y destino en la bitácora existente de Bellman-Ford.
+    // coordenadas de origen y destino en la bitacora existente de Bellman-Ford.
     private static final Pattern RELAJACION = Pattern.compile(
             "^\\s*relaja \\((\\d+),(\\d+)\\) -> \\((\\d+),(\\d+)\\)");
     // mas o menos 30 de cada 100 celdas salen como pared
@@ -473,7 +473,7 @@ public class LaVentana extends JFrame {
     // busca el camino mas corto entre dos celdas caminando por los pasillos, es un bfs chiquito
     // sobre la cuadricula y solo se usa para la animacion, para que el explorador camine y no brinque
     // se ignora el sentido de las flechas porque regresar por un pasillo tambien es caminar
-    // solo se pasa por las celdas permitidas (las que el algoritmo ya conoce) y por la de llegada
+    // solo se pasa por las celdas permitidas y por la de llegada
     private List<Integer> caminoEntre(int desde, int hasta, Set<Integer> permitidas) {
         int[] anterior = new int[laberinto.filas() * laberinto.columnas()];
         Arrays.fill(anterior, -2); // -2 quiere decir que no se ha visitado
@@ -529,11 +529,11 @@ public class LaVentana extends JFrame {
         int entrada = nodosEntrada.get(comboEntrada.getSelectedIndex());
         BFS.Resultado resultado = new BFS().existeCamino(laberinto, entrada);
         List<Integer> ordenDeVisita = resultado.getOrdenDeVisita();
-        // la ruta ya reconstruida, celda por celda (si no hay camino viene vacia)
+        // la ruta ya reconstruida, celda por celda y si no hay camino viene vacia
         List<Integer> ruta = resultado.getRuta();
 
         // aqui se arma toda la caminata del hada antes de animar, el muñeco se queda en la entrada
-        // celdas.get(i) es la celda a la que se mueve en el paso i (siempre es vecina de la anterior)
+        // celdas.get(i) es la celda a la que se mueve en el paso i
         // procesados.get(i) es cuantos nodos de ordenDeVisita ya se sacaron de la cola en ese paso
         List<Integer> celdas = new ArrayList<>();
         List<Integer> procesados = new ArrayList<>();
@@ -569,7 +569,7 @@ public class LaVentana extends JFrame {
                         + " de " + ruta.size() + " en " + laberinto.etiqueta(celdaRuta));
                 return;
             }
-            // el hada da un paso de una celda a su vecina, nunca brinca
+            // el hada da un paso de una celda a su vecina, pero nunca brinca
             int celda = celdas.get(paso);
             int anterior = celdas.get(Math.max(0, paso - 1));
             panelLaberinto.caminar(anterior, celda, velocidad());
@@ -592,9 +592,9 @@ public class LaVentana extends JFrame {
             panelLaberinto.setActual(nodoActual, vecinos);
             etiquetaEstado.setText("BFS · " + cuantos + " vértices procesados · "
                     + laberinto.etiqueta(nodoActual) + " consulta a " + laberinto.lista(vecinos));
-            // esto se hace al terminar la animacion: se pintan todos los visitados y si hubo camino se dibuja la ruta
+            // esto se hace al terminar la animacion, pintan todos los visitados y si hubo camino se dibuja la ruta
         }, () -> {
-            // si el hada seguia afuera (por ejemplo no hubo camino) aqui desaparece
+            // si el hada seguia afuera, por ejemplo no hubo camino, aqui desaparece
             panelLaberinto.terminarExploracionConHada();
             panelLaberinto.setVisitados(ordenDeVisita);
             if (resultado.hayCamino()) {
@@ -620,7 +620,7 @@ public class LaVentana extends JFrame {
 
             @Override
             protected void done() {
-                // Si se generó otro tablero o se reinició, este resultado ya no se muestra.
+                // Si se genero otro tablero o se reinicio, este resultado ya no se muestra
                 if (calculoEnCurso != this) {
                     return;
                 }
@@ -654,7 +654,7 @@ public class LaVentana extends JFrame {
         // lineas.get(i) es la linea de la bitacora que se muestra en ese paso, -1 si solo va caminando
         List<Integer> celdas = new ArrayList<>();
         List<Integer> lineas = new ArrayList<>();
-        // solo camina por celdas que ya tienen distancia (o sea que ya se conocen)
+        // solo camina por celdas que ya tienen distancia o sea que ya se conocen
         Set<Integer> conocidas = new HashSet<>();
         conocidas.add(entrada);
         int posicion = entrada;
@@ -743,9 +743,9 @@ public class LaVentana extends JFrame {
         OrdenTopologico.Resultado resultado = new OrdenTopologico().kahn(laberinto);
         List<Integer> orden = resultado.getOrden();
 
-        // con el orden topologico se puede sacar la ruta mas corta desde la entrada:
-        // se relajan las aristas de cada nodo siguiendo el orden, una sola pasada (asi se hace en un DAG)
-        // y de paso sabemos que celdas se alcanzan desde la entrada (las que tienen distancia)
+        // con el orden topologico se puede sacar la ruta mas corta desde la entrada
+        // se relajan las aristas de cada nodo siguiendo el orden, una sola pasada
+        // y de paso sabemos que celdas se alcanzan desde la entrada
         long infinito = Long.MAX_VALUE;
         long[] distancia = new long[laberinto.filas() * laberinto.columnas()];
         int[] predecesor = new int[distancia.length];
@@ -779,7 +779,7 @@ public class LaVentana extends JFrame {
         }
         int salidaElegida = mejorSalida;
 
-        // igual que en bfs, se arma la caminata del hada: visita en orden topologico
+        // igual que en bfs, se arma la caminata del hada, donde visita en orden topologico
         // solo las celdas que se alcanzan desde la entrada, las demas no se pueden caminar y se saltan
         // celdas.get(i) es a donde se mueve en el paso i
         // hasta.get(i) es la posicion en el orden de la ultima celda a la que ya llego
@@ -840,7 +840,7 @@ public class LaVentana extends JFrame {
             panelLaberinto.setActual(celda, vecinos);
             etiquetaEstado.setText("Kahn: se saca " + laberinto.etiqueta(celda) + " (posicion " + (hasta.get(paso) + 1)
                     + ") y resta 1 al grado de entrada de sus vecinos " + laberinto.lista(vecinos));
-            // al terminar, si es dag cada celda muestra su posicion en el orden (tambien las que no se alcanzaban)
+            // al terminar, si es dag cada celda muestra su posicion en el orden, tambien las que no se alcanzaban
             // si no, se avisa cuantos nodos quedaron sin ordenar por culpa de un ciclo
         }, () -> {
             panelLaberinto.terminarExploracionConHada();

@@ -199,7 +199,7 @@ public class PanelLaberinto extends JPanel {
         destinoRelajacion = destino;
     }
 
-    /** Interpola únicamente pasos físicos de la ruta, independiente del vértice activo. */
+    /** Interpola unicamente pasos fisicos de la ruta, independiente del vertice activo. */
     public void caminar(int origen, int destino, int duracionMs) {
         origenExplorador = origen;
         destinoExplorador = destino;

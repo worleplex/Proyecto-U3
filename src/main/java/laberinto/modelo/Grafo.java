@@ -7,10 +7,10 @@ public class Grafo {
     private final int numeroNodos;
     private final boolean dirigido;
     // aqui lo que hacemos es una lista dentro de otra
-    // la de afuera tiene una posición por nodo (adyacencia.get(3) es el nodo 3)
-    // la de adentro guarda las aristas que salen de ese nodo: a que nodo llegan y su peso
+    // la de afuera tiene una posicion por nodo
+    // la de adentro guarda las aristas que salen de ese nodo, osea a que nodo llegan y su peso
     // un pequeño ejemplo adyacencia.get(0) = [ Arista(0 -> 1, peso 5), Arista(0 -> 2, peso 8) ]
-    // esto significa que desde el nodo 0 se va al nodo 1 (costo 5) o al nodo 2 (costo 8)
+    // esto significa que desde el nodo 0 se va al nodo 1 lo que da costo 5 o al nodo 2 que da costo 8
     // un nodo sin salidas tiene su lista de adentro vacia
     private final List<List<Arista>> adyacencia;
 

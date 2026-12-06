@@ -3,8 +3,8 @@ package laberinto.modelo;
 import java.util.*;
 
 /**
- * Representa el tablero y guarda las conexiones entre sus celdas.
- * Cada pasillo tiene un costo que se usa para comparar rutas.
+ * Representa el tablero y guarda las conexiones entre sus celdas
+ * Cada pasillo tiene un costo que se usa para comparar rutas
  */
 public class Laberinto {
     private final int filas;
@@ -15,9 +15,9 @@ public class Laberinto {
     private Modo modo;
 
     /**
-     * Crea un tablero con celdas libres y paredes elegidas al azar.
-     * Deja al menos una entrada en la primera columna y una salida en la última.
-     * Después se llama a construirGrafo para preparar los pasillos.
+     * Crea un tablero con celdas libres y paredes elegidas al azar
+     * Deja al menos una entrada en la primera columna y una salida en la ultima
+     * Despues se llama a construirGrafo para preparar los pasillos
      */
     public Laberinto(int filas, int columnas, int porcentajeParedes, Random random) {
         if (filas < 1 || columnas < 2) {
@@ -46,8 +46,8 @@ public class Laberinto {
     }
 
     /**
-     * Conecta las celdas libres con pasillos para que se puedan buscar rutas.
-     * El modo elegido determina el sentido de los pasillos y los costos permitidos.
+     * Conecta las celdas libres con pasillos para que se puedan buscar rutas
+     * El modo elegido determina el sentido de los pasillos y los costos permitidos
      */
     public void construirGrafo(Modo modoGrafo) {
         this.modo = modoGrafo;
@@ -178,7 +178,7 @@ public class Laberinto {
         }
         return nodosSalida;
     }
-
+        //SOLO PRUEBAS
     public int numActivos() {
         int cantidadCeldasLibres = 0;
         for (boolean[] filaDeCeldas : celdaLibre) {
@@ -192,7 +192,7 @@ public class Laberinto {
     }
 
     /**
-     * Muestra qué celdas están conectadas y cuánto cuesta recorrer cada pasillo.
+     * Muestra que celdas estan conectadas y cuanto cuesta recorrer cada pasillo
      * Incluye las celdas libres que no tienen pasillos de salida.
      */
     public String describirGrafo() {
@@ -212,10 +212,10 @@ public class Laberinto {
     }
 
     /**
-     * Crea un laberinto fijo de 3 filas y 4 columnas, con dos entradas y dos salidas.
-     * Desde la entrada (0, 0), llegar a (0, 3) cuesta 5 y llegar a (2, 3) cuesta -2.
-     * La segunda opción es la de menor costo. Desde (2, 0) no se llega a ninguna salida.
-     * Las filas y columnas del ejemplo se cuentan desde cero.
+     * Crea un laberinto fijo de 3 filas y 4 columnas, con dos entradas y dos salidas
+     * Desde la entrada (0, 0), llegar a (0, 3) cuesta 5 y llegar a (2, 3) cuesta -2
+     * La segunda opcion es la de menor costo, desde (2, 0) no se llega a ninguna salida
+     * Las filas y columnas del ejemplo se cuentan desde cero
      */
     public static Laberinto ejemploDePrueba() {
         Laberinto ejemplo = new Laberinto(3, 4, 0, new Random(0));
